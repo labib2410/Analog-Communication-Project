@@ -1,0 +1,361 @@
+%% 1. Reading the original signal & plotting it
+[audio, Fs] = audioread('D:\Term 7\Analog communication\Final lab\eric');  % Fs = 48000 Hz
+
+N = length(audio); % 3dd elsamples
+Ts= 1/Fs; %sample kod ad eh
+duration = N*Ts; % second
+t = (0:N-1)*Ts; %t axis
+
+%Plotting the original signal in T.D
+figure('Name', 'The original audio');
+subplot(2,1,1);
+plot(t, audio);
+xlabel('Time (s)');
+ylabel('Amplitude');
+title('Original Audio Signal - Time Domain');
+grid on;
+
+%F.T
+audio_fft = fft(audio); % F.T{x} but shifted
+original_spectrum = fftshift(audio_fft); % Normal F.T{x}
+f = linspace(-Fs/2, Fs/2, N);  % f axis
+
+%Plotting spectrum of the original signal
+subplot(2,1,2);
+plot(f, abs(original_spectrum));
+xlabel('Frequency (Hz)');
+ylabel('Magnitude');
+title('Original Audio Signal - Frequency Domain');
+grid on;
+
+
+%% 2,3. Filtering
+cutoff_freq = 4000;  % 4 kHz
+
+filter_response = (abs(f) <= cutoff_freq); % row vector , means  -cutoff_freq <= f <= cutoff_freq 
+
+
+filter_response = filter_response(:);  %column vector for elementary multiplication
+
+filtered_spectrum = original_spectrum .* filter_response;
+
+%Filtered spectrum
+figure('Name', 'The audio after the filtering');
+subplot(2,1,1);
+plot(f, abs(original_spectrum));
+hold on;
+plot(f, abs(filtered_spectrum), 'r', 'LineWidth', 1.5);
+xlabel('Frequency (Hz)');
+ylabel('Magnitude');
+title('Before and After Filtering');
+legend('Original', 'Filtered');
+grid on;
+xlim([-10000,10000]);
+
+%inverse to get the filtered sound in T.D
+audio_filtered_fft_unshifted = ifftshift(filtered_spectrum);
+audio_filtered = real(ifft(audio_filtered_fft_unshifted)); %real because ifft causes some small imaginary noise  
+
+subplot(2,1,2);
+plot(t, audio_filtered);
+xlabel('Time (s)');
+ylabel('Amplitude');
+title('Filtered Audio Signal - Time Domain (BW = 4 kHz)');
+grid on;
+
+%% 4. Comparing the sounds
+% sound the original audio
+disp('Playing the original audio...');
+sound(audio, Fs);
+pause(duration + 1);
+
+% sound the filtered audio
+disp('Playing the filtered audio...');
+sound(audio_filtered, Fs);
+pause(duration + 1);
+%% Resampling & Define the carrier
+Fc = 100e3;  % 100 kHz
+Fs_resampled = 5 * Fc;  % 500 kHz
+BW = 4000;  % 4 kHz
+% Upsampling
+audio_resampled = resample(audio_filtered, Fs_resampled, Fs);
+N_resampled = length(audio_resampled);
+t_resampled = (0:N_resampled-1)/Fs_resampled;
+f_resampled = linspace(-Fs_resampled/2, Fs_resampled/2, N_resampled); % f axis% f axis
+
+carrier = cos(2*pi*Fc*t_resampled);
+
+%% 5. Modulation
+%DSB-SC
+DSB_SC = audio_resampled' .* carrier;
+DSB_SC_spectrum = fftshift(fft(DSB_SC));
+% Plot The spectrum of the DSB_SC
+figure('Name', 'Modulation of the filtered audio');
+subplot(2,1,1);
+plot(f_resampled/1e3, abs(DSB_SC_spectrum));
+xlabel('Frequency (kHz)');
+ylabel('Magnitude');
+title('DSB-SC Spectrum');
+grid on;
+xlim([Fc/1e3 - 20, Fc/1e3 + 20]); % only the positive side band about FC
+
+%DSB-TC
+A = 2 * max(abs(audio_resampled)); % DC bias --> modulation index=0.5
+DSB_TC = (A + audio_resampled') .* carrier;
+DSB_TC_spectrum = fftshift(fft(DSB_TC));
+% Plot The spectrum of the DSB_SC
+subplot(2,1,2);
+plot(f_resampled/1e3, abs(DSB_TC_spectrum));
+xlabel('Frequency (kHz)');
+ylabel('Magnitude');
+title('DSB-TC Spectrum (Modulation Index = 0.5)');
+grid on;
+xlim([Fc/1e3 - 20, Fc/1e3 + 20]); % only the positive side band about FC
+
+%% 6,7-A. DSB-SC Demodulation using Envelope Detector
+envelope_SC = abs(hilbert(DSB_SC));
+received_SC = resample(envelope_SC, Fs, Fs_resampled); % resample to the old original FS
+
+figure('Name', 'DSB-SC Demodulation using Envelope Detector');
+%T.D
+subplot(2,1,1);
+plot((0:length(received_SC)-1)/Fs, received_SC);
+xlabel('Time (s)');
+ylabel('Amplitude');
+title('DSB-SC with Envelope Detector - Time Domain (DISTORTED)');
+grid on;
+
+%F.D
+received_SC_fft = fftshift(fft(received_SC));
+N_SC = length(received_SC);
+f_SC = linspace(-Fs/2, Fs/2, N_SC);
+subplot(2,1,2);
+plot(f_SC, abs(received_SC_fft));
+xlabel('Frequency (Hz)');
+ylabel('Magnitude');
+title('DSB-SC with Envelope Detector - Frequency Domain');
+grid on;
+xlim([-10000 10000]);
+
+disp('Playing DSB-SC with Envelope Detector...');
+sound(received_SC, Fs);
+pause(duration + 1);
+%% 6,7-B. DSB-TC Demodulation using Envelope Detector
+envelope_TC = abs(hilbert(DSB_TC));
+envelope_TC_removed_dc = envelope_TC - A;
+received_TC = resample(envelope_TC_removed_dc, Fs, Fs_resampled);
+
+figure('Name', 'DSB-TC Demodulation using Envelope Detector');
+%T.D
+subplot(2,1,1);
+plot((0:length(received_TC)-1)/Fs, received_TC);
+xlabel('Time (s)');
+ylabel('Amplitude');
+title('DSB-TC with Envelope Detector - Time Domain');
+grid on;
+
+%F.D
+received_TC_fft = fftshift(fft(received_TC));
+N_TC = length(received_TC);
+f_TC = linspace(-Fs/2, Fs/2, N_TC);
+
+subplot(2,1,2);
+plot(f_TC, abs(received_TC_fft));
+xlabel('Frequency (Hz)');
+ylabel('Magnitude');
+title('DSB-TC with Envelope Detector - Frequency Domain');
+grid on;
+xlim([-10000, 10000]);
+
+disp('Playing DSB-TC with Envelope Detector...');
+sound(received_TC, Fs);
+pause(duration + 1);
+%% 8. Coherent Detection with Different SNR Values (DSB-SC only)
+SNR_values = [0, 10, 30];  % dB
+figure('Name', 'Coherent Detection with Different SNR');
+
+for i = 1:length(SNR_values)
+    SNR = SNR_values(i);
+    DSB_SC_noisy = awgn(DSB_SC, SNR, 'measured'); % T.D
+    demodulated = DSB_SC_noisy .* carrier; % Coherent (* c(t))
+    
+    %Applying the LPF: F.T-->Apply LPF-->I.F.T(T.D) to get the baseband
+    demod_fft = fftshift(fft(demodulated));
+    f_new_demod = linspace(-Fs_resampled/2, Fs_resampled/2, length(demodulated));
+    lpf = (abs(f_new_demod) <= cutoff_freq);
+    demod_filtered_fft = demod_fft .* lpf;
+    
+    demod_filtered = real(ifft(ifftshift(demod_filtered_fft)));
+    %Mutilpy by 2 due to the 0.5 caused by cos^2=0.5(1+cos)
+    demod_filtered = 2 * demod_filtered;
+    
+    % Back to fs
+    received = resample(demod_filtered, Fs, Fs_resampled);
+    
+    subplot(3, 2, 2*i-1);
+    plot((0:length(received)-1)/Fs, received);
+    xlabel('Time (s)');
+    ylabel('Amplitude');
+    title(['Coherent Detection - Time Domain (SNR = ' num2str(SNR) ' dB)']);
+    grid on;
+    
+    received_fft = fftshift(fft(received));
+    f_received = linspace(-Fs/2, Fs/2, length(received));
+    subplot(3, 2, 2*i);
+    plot(f_received, abs(received_fft));
+    xlabel('Frequency (Hz)');
+    ylabel('Magnitude');
+    title(['Spectrum (SNR = ' num2str(SNR) ' dB)']);
+    grid on;
+    xlim([-10000 10000]);
+    
+    fprintf('\nPlaying Coherent Detection (SNR = %d dB)... \n', SNR);
+    sound(received, Fs);
+    pause(duration + 1);  
+end
+
+%% 9. coherent detection with frequency error, F=100.1 KHz instead of 100 KHz
+Fc_with_error = 100.1e3;  % 100.1 kHz
+carrier_error = cos(2*pi*Fc_with_error*t_resampled);
+%Coherent detection
+demodulated_freq_error = DSB_SC .* carrier_error;
+
+% Low-Pass Filter
+demod_freq_fft = fftshift(fft(demodulated_freq_error));
+f_new_freq = linspace(-Fs_resampled/2, Fs_resampled/2, length(demodulated_freq_error));
+lpf_freq = (abs(f_new_freq) <= cutoff_freq);
+demod_freq_filtered_fft = demod_freq_fft .* lpf_freq;
+
+%Mutilpy by 2 due to the 0.5 caused by cos*cos=0.5(cos+cos)
+demod_freq_filtered = 2 * real(ifft(ifftshift(demod_freq_filtered_fft)));
+% to the old Fs
+received_freq_error = resample(demod_freq_filtered, Fs, Fs_resampled);
+
+%Plotting
+figure('Name', 'Frequency Error Analysis');
+% T.D
+subplot(2,1,1);
+plot((0:length(received_freq_error)-1)/Fs, received_freq_error);
+xlabel('Time (s)');
+ylabel('Amplitude');
+title('Received Signal with Frequency Error - Time Domain');
+grid on;
+
+% F.D
+subplot(2,1,2);
+received_freq_error_fft = fftshift(fft(received_freq_error));
+f_freq_error = linspace(-Fs/2, Fs/2, length(received_freq_error));
+plot(f_freq_error, abs(received_freq_error_fft));
+xlabel('Frequency (Hz)');
+ylabel('Magnitude');
+title('Spectrum with Frequency Error');
+grid on;
+xlim([-10000 10000]); 
+
+% Comparison
+figure('Name', 'Frequency Error Comparison');
+
+%T.D
+subplot(2,1,1);
+plot((0:length(audio_filtered)-1)/Fs, audio_filtered, 'b'); 
+hold on;
+plot((0:length(received_freq_error)-1)/Fs, received_freq_error, 'r--', 'LineWidth', 1.5);  
+xlabel('Time (s)');
+ylabel('Amplitude');
+title('Time Domain: Original vs Received (with Frequency Error)');
+legend('Original', 'Received with Freq Error');
+grid on;
+hold off;
+
+%F.D
+subplot(2,1,2);
+plot(f, abs(filtered_spectrum), 'b', 'LineWidth', 1.5);
+hold on;
+plot(f_received, abs(received_freq_error_fft), 'r--', 'LineWidth', 1.5);
+xlabel('Frequency (Hz)');
+ylabel('Magnitude');
+title('Frequency Domain: Original vs Received (with Frequency Error)');
+legend('Original', 'Received with Freq Error');
+grid on;
+xlim([-10000 10000]);
+hold off;
+
+%Sound
+fprintf('\nPlaying signal with frequency error...\n');
+sound(received_freq_error, Fs);
+pause(duration + 1);
+
+%% 10. coherent detection with phase error = 20 degree
+phase_error_deg = 20;  
+phase_error_rad = phase_error_deg * pi/180;  
+carrier_phase_error = cos(2*pi*Fc*t_resampled + phase_error_rad);
+
+% Coherent Detection
+demodulated_phase_error = DSB_SC .* carrier_phase_error;
+
+% Low-Pass Filter
+demod_phase_fft = fftshift(fft(demodulated_phase_error));
+f_new_phase = linspace(-Fs_resampled/2, Fs_resampled/2, length(demodulated_phase_error));
+
+lpf_phase = (abs(f_new_phase) <= cutoff_freq);
+demod_phase_filtered_fft = demod_phase_fft .* lpf_phase;
+
+% Multiply by 2 due to the 0.5 caused by cos*cos=0.5(cos+cos)
+demod_phase_filtered = 2 * real(ifft(ifftshift(demod_phase_filtered_fft)));
+
+% Resample to the old Fs
+received_phase_error = resample(demod_phase_filtered, Fs, Fs_resampled);
+
+%comparison
+figure('Name', 'Phase Error Analysis');
+% T.D
+subplot(2,1,1);
+plot((0:length(received_phase_error)-1)/Fs, received_phase_error);
+xlabel('Time (s)');
+ylabel('Amplitude');
+title(['Received Signal with Phase Error (' num2str(phase_error_deg) '°) - Time Domain']);
+grid on;
+
+% F.D
+subplot(2,1,2);
+received_phase_error_fft = fftshift(fft(received_phase_error));
+f_phase_error = linspace(-Fs/2, Fs/2, length(received_phase_error));
+
+plot(f_phase_error, abs(received_phase_error_fft));
+xlabel('Frequency (Hz)');
+ylabel('Magnitude');
+title('Spectrum with Phase Error');
+grid on;
+xlim([-10000 10000]);
+
+% Comparison
+figure('Name', 'Phase Error Comparison');
+
+% T.D
+subplot(2,1,1);
+plot((0:length(audio_filtered)-1)/Fs, audio_filtered, 'b'); 
+hold on;
+plot((0:length(received_phase_error)-1)/Fs, received_phase_error, 'r--', 'LineWidth', 1.5);  
+xlabel('Time (s)');
+ylabel('Amplitude');
+title('Time Domain: Original vs Received (with Phase Error)');
+legend('Original', 'Received with Phase Error');
+grid on;
+hold off;
+
+% F.D
+subplot(2,1,2);
+plot(f, abs(filtered_spectrum), 'b', 'LineWidth', 1.5);
+hold on;
+plot(f_phase_error, abs(received_phase_error_fft), 'r--', 'LineWidth', 1.5);
+xlabel('Frequency (Hz)');
+ylabel('Magnitude');
+title('Frequency Domain: Original vs Received (with Phase Error)');
+legend('Original', 'Received with Phase Error');
+grid on;
+xlim([-10000 10000]);
+hold off;
+
+fprintf('\nPlaying signal with phase error...\n');
+sound(received_phase_error, Fs);
+pause(duration + 1);
